@@ -1,7 +1,7 @@
 {
   "name": "dsh-agentic-pet",
   "description": "A model-driven desktop pet for dsh: follows agent sessions, races the Web UI to answer approvals and questions, and runs an autonomous inner voice with a per-pet continuity journal (hash-chained, archived, self-summarized, keyword recall), letters, a shared board, pet-to-pet messages, and interactions / tool-call audits.",
-  "version": "0.4.19",
+  "version": "0.4.20",
   "publishConfig": {
     "access": "public"
   },
