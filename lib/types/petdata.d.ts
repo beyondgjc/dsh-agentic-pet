@@ -24,6 +24,7 @@ export declare function affectionPaths(home: string, petId: string): {
  * ledger). Returns null when no layout holds data. */
 export declare function readAffectionRaw(home: string, petId: string): Promise<Record<string, unknown> | null>;
 export declare function writeAffectionRaw(home: string, petId: string, ledger: Record<string, unknown>): Promise<void>;
+export declare function withAffectionLock<T>(home: string, petId: string, fn: () => Promise<T>): Promise<T>;
 export declare function petNameFile(home: string, petId: string): string;
 /** The user's custom display name: new-layout file → legacy
  * pet-settings.json `names` map → undefined (caller applies the built-in

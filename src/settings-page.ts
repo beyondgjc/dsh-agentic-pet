@@ -1934,7 +1934,12 @@ export function installSettingsPage(
 
   route('POST', '/api/pet-settings/reset-affection', async (_req, res) => {
 
-    await petdata.writeAffectionRaw(home, 'electron', EMPTY_LEDGER)
+    // The reset is a ledger write like any other — it rides the per-pet
+    // lock so a concurrent adjust/touch write cannot land after it and
+    // resurrect the pre-reset book.
+    await petdata.withAffectionLock(home, 'electron', async () => {
+      await petdata.writeAffectionRaw(home, 'electron', EMPTY_LEDGER)
+    })
 
     writeJson(res, 200, { ok: true, affection: EMPTY_LEDGER })
 

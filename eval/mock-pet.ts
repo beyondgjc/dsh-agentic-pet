@@ -61,6 +61,11 @@ export interface MockPetState {
 
 export interface MockPet {
   state: MockPetState
+  /** Swap a pet's /events window mid-run (digest restart scenarios: the
+   * carrier rebooted and its queue restarted from seq 1). */
+  setEvents(petId: string, events: Array<{ seq: number; type: string; part?: string; text?: string; at?: number }>): void
+  /** Flip liveness mid-run (owner-offline scenarios). */
+  setOnline(petId: string, online: boolean): void
   /** Fire a fresh /events window (used by digest scenarios' seed). */
   readonly service: {
     list(): Promise<PetEntry[]>
@@ -80,6 +85,10 @@ export async function createMockPet(specs: MockPetSpec[]): Promise<MockPet> {
     caps: spec.capabilities === undefined || spec.capabilities === 'whale' ? whaleCaps : spec.capabilities,
     body: spec.body === undefined || spec.body === 'whale' ? whaleBody : spec.body,
     events: spec.events ?? [],
+    /** Per-spec injected failure: return an error MESSAGE to simulate that
+     * path failing (a transient /say outage for pending-letter redelivery).
+     * undefined = the call proceeds normally. */
+    fail: spec.fail,
   }))
   const state: MockPetState = { says: [], actions: [], expressions: [] }
   let requestCounter = 0
@@ -89,6 +98,8 @@ export async function createMockPet(specs: MockPetSpec[]): Promise<MockPet> {
     if (pet === undefined) throw new Error(`mock: unknown pet "${target.id}"`)
     if (!pet.online) throw new Error('fetch failed ECONNREFUSED')
     const bodyRaw = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {}
+    const injected = pet.fail !== undefined ? pet.fail(path, bodyRaw) : undefined
+    if (injected !== undefined) throw new Error(injected)
     if (path === '/say') {
       state.says.push({
         pet: target.id,
@@ -129,7 +140,11 @@ export async function createMockPet(specs: MockPetSpec[]): Promise<MockPet> {
       const since = sinceMatch !== null ? Number(sinceMatch[1]) : 0
       const visible = pet.events.filter(event => event.seq > since)
       const latest = pet.events.reduce((max, event) => Math.max(max, event.seq), 0)
-      return { events: visible, latest: Math.max(latest, since) }
+      // latest is the QUEUE's own truth (the real carrier's contract): after
+      // a restart the queue's newest seq can sit BELOW the reader's stale
+      // cursor — clamping to `since` would erase exactly that restart signal
+      // (setEvents rewinds the queue to seq 1 for the digest scenarios).
+      return { events: visible, latest }
     }
     return { ok: true }
   }
@@ -157,7 +172,20 @@ export async function createMockPet(specs: MockPetSpec[]): Promise<MockPet> {
       return pet !== undefined && pet.online ? pet.body : null
     },
   }
-  return { state, service }
+  return {
+    state,
+    service,
+    setEvents(petId: string, events: Array<{ seq: number; type: string; part?: string; text?: string; at?: number }>): void {
+      const pet = pets.find(candidate => candidate.id === petId)
+      if (pet === undefined) throw new Error(`mock: unknown pet "${petId}"`)
+      pet.events = events
+    },
+    setOnline(petId: string, online: boolean): void {
+      const pet = pets.find(candidate => candidate.id === petId)
+      if (pet === undefined) throw new Error(`mock: unknown pet "${petId}"`)
+      pet.online = online
+    },
+  }
 }
 
 /** The REAL whale catalog, exposed so scenario authors write expectations

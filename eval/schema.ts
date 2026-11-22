@@ -112,6 +112,10 @@ export interface MockPetSpec {
   body?: 'whale' | BodyDescription | null
   /** Touch/chat events the pet's /events endpoint returns (digest scenarios). */
   events?: Array<{ seq: number; type: string; part?: string; text?: string; at?: number }>
+  /** Test-injected failure: return an error MESSAGE to make that path fail
+   * (a transient /say outage for the pending-letter redelivery scenarios);
+   * undefined = the call proceeds normally. */
+  fail?: (path: string, body: Record<string, unknown>) => string | undefined
 }
 
 export interface JournalSeedEntry {

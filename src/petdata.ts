@@ -57,6 +57,21 @@ export async function writeAffectionRaw(home: string, petId: string, ledger: Rec
   await writeFile(join(dir, 'pet-affection.json'), `${JSON.stringify(ledger)}\n`, 'utf8')
 }
 
+// Serialize affection read-modify-writes per pet inside this process
+// (board.ts withBoardLock precedent): two concurrent adjusts — or a touch
+// landing mid-adjust — read the same snapshot and the last full-file write
+// would silently drop the other's change. The driver's mutateLedger wraps
+// the WHOLE read→validate→mutate→write critical section in this lock.
+const affectionQueues = new Map<string, Promise<unknown>>()
+
+export function withAffectionLock<T>(home: string, petId: string, fn: () => Promise<T>): Promise<T> {
+  const key = affectionPaths(home, petId).current
+  const previous = affectionQueues.get(key) ?? Promise.resolve()
+  const run = previous.then(fn, fn)
+  affectionQueues.set(key, run.then(() => undefined, () => undefined))
+  return run
+}
+
 // ── display name ────────────────────────────────────────────────────────────
 
 export function petNameFile(home: string, petId: string): string {
