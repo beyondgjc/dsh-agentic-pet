@@ -192,3 +192,4 @@ export interface InstanceControl {
 }
 export declare function installSettingsPage(ctx: Context, home: string, pet: PetService, control?: PetDriverControl, summon?: () => SummonOutcome, instances?: InstanceControl): void;
 export {};
+//# sourceMappingURL=settings-page.d.ts.map

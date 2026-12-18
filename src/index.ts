@@ -18,7 +18,7 @@
 
 import { execFileSync, spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -190,6 +190,73 @@ type AuthorizeIndex = ((
 ) => boolean)
   & ((req: IncomingMessage, res: ServerResponse) => boolean)
 
+/**
+ * The pet surface's own credential on the dsh 0.3 Connection (Cordis 4.2):
+ * `authorizeIndex` / `authenticatedUrl` are gone, WebServer routes demand auth
+ * by default, and Connection adjudicates them through `webserver/authorize`
+ * plus the registered authentication providers. The plugin registers a
+ * provider and carries a per-process token in the carrier URL: the first page
+ * load presents it as `?pet_session=…` and is answered with a cookie that the
+ * carrier's Electron session keeps for the /whale598 page and every
+ * /api/pet-settings/* fetch.
+ */
+const PET_SURFACE_COOKIE = 'dsh-pet-surface'
+const PET_SESSION_QUERY = 'pet_session'
+
+function timingSafeEqualString(left: string, right: string): boolean {
+  const a = Buffer.from(left, 'utf8')
+  const b = Buffer.from(right, 'utf8')
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+/** One cookie value from Fetch `Headers` or node:http request headers. */
+function cookieValue(headers: unknown, name: string): string | undefined {
+  let raw: string | undefined
+  if (headers instanceof Headers) {
+    raw = headers.get('cookie') ?? undefined
+  } else if (typeof headers === 'object' && headers !== null) {
+    const value = (headers as Record<string, unknown>).cookie
+    if (Array.isArray(value)) raw = value.filter((part): part is string => typeof part === 'string').join('; ')
+    else if (typeof value === 'string') raw = value
+  }
+  if (raw === undefined) return undefined
+  for (const part of raw.split(';')) {
+    const at = part.indexOf('=')
+    if (at < 0 || part.slice(0, at).trim() !== name) continue
+    return part.slice(at + 1).trim()
+  }
+  return undefined
+}
+
+/** Whether one Connection admission request carries the surface token — in the
+ * cookie after the first navigation, or in the URL query on that first load. */
+export function surfaceCredentialValid(request: unknown, token: string): boolean {
+  if (typeof request !== 'object' || request === null) return false
+  const record = request as { headers?: unknown; url?: unknown }
+  const cookie = cookieValue(record.headers, PET_SURFACE_COOKIE)
+  if (cookie !== undefined && timingSafeEqualString(cookie, token)) return true
+  if (typeof record.url !== 'string') return false
+  try {
+    const value = new URL(record.url).searchParams.get(PET_SESSION_QUERY)
+    return value !== null && timingSafeEqualString(value, token)
+  } catch {
+    return false
+  }
+}
+
+/** Set-Cookie value for the carrier's first page load (query carries the token). */
+export function surfaceCookieHeader(requestUrl: string | undefined, token: string): string | undefined {
+  if (typeof requestUrl !== 'string') return undefined
+  let value: string | null
+  try {
+    value = new URL(requestUrl, 'http://127.0.0.1').searchParams.get(PET_SESSION_QUERY)
+  } catch {
+    return undefined
+  }
+  if (value === null || !timingSafeEqualString(value, token)) return undefined
+  return `${PET_SURFACE_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax`
+}
+
 /** The environment minus Electron's Node-mode flag, so a spawned GUI child is a GUI child. */
 function stripRunAsNode(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const clean = { ...env }
@@ -220,7 +287,36 @@ export function apply(ctx: Context): void {
   const distRoot = dirname(distIndex)
   const authorizeIndex = ctx.connection as unknown as { authorizeIndex: AuthorizeIndex }
   const supportsResourceApi = typeof (ctx.webServer as { readResource?: unknown }).readResource === 'function'
+  // dsh 0.3 (Cordis 4.2 + the Connection authentication registry) removed
+  // Connection.authorizeIndex / Connection.authenticatedUrl; every WebServer
+  // route now demands auth by default and Connection adjudicates it through
+  // `webserver/authorize` + registered providers. Probe that face; when present
+  // the pet surface registers its own provider and mints a per-process token
+  // for the carrier URL instead of the old authorizeIndex flow.
+  const connectionFace = ctx.connection as unknown as {
+    createPeer?: (options: { principal: { kind: string } }) => unknown
+    authenticatedUrl?: (root: string) => string
+  }
+  // Reading `ctx.connection.authentication` as a property trips Cordis's
+  // traceable-proxy inject check (`cannot get property
+  // "connection.authentication" without inject`) — the sub-service is only
+  // reachable through ctx.get (statical inject would break older hosts that
+  // never provide it).
+  const authRegistry = (ctx as unknown as { get(name: string): unknown }).get('connection.authentication') as {
+    register(provider: { authenticate(request: unknown): unknown }): () => void
+  } | undefined
+  const surfaceAuth = typeof authRegistry?.register === 'function' && typeof connectionFace.createPeer === 'function'
+  const surfaceToken = randomBytes(32).toString('base64url')
+  if (surfaceAuth && authRegistry !== undefined && connectionFace.createPeer !== undefined) {
+    const peer = connectionFace.createPeer({ principal: { kind: 'owner' } })
+    ctx.effect(() => authRegistry.register({
+      authenticate: (request: unknown) => (surfaceCredentialValid(request, surfaceToken) ? peer : undefined),
+    }), 'pet-surface: carrier authentication provider')
+  }
   const authorizeToResponse = (req: IncomingMessage): Response | undefined => {
+    // dsh 0.3: the WebServer's own auth gate (default required) + Connection's
+    // webserver/authorize already admitted the request through our provider.
+    if (surfaceAuth) return undefined
     if (supportsResourceApi) {
       // Current Connection writes its refusal through a Fetch adapter. The
       // synthetic Request carries the audience (Host) and the admission
@@ -271,7 +367,10 @@ export function apply(ctx: Context): void {
         ...(ifNoneMatch === undefined ? {} : { headers: { 'if-none-match': ifNoneMatch } }),
       })
       const response = await servePetStatic(request, distRoot, distIndex, () => authorizeToResponse(req))
-      res.writeHead(response.status, Object.fromEntries(response.headers.entries()))
+      const responseHeaders: Record<string, string> = Object.fromEntries(response.headers.entries())
+      const setCookie = surfaceAuth ? surfaceCookieHeader(req.url, surfaceToken) : undefined
+      if (setCookie !== undefined) responseHeaders['set-cookie'] = setCookie
+      res.writeHead(response.status, responseHeaders)
       if (req.method === 'HEAD' || response.body === null) {
         res.end()
         return
@@ -285,7 +384,11 @@ export function apply(ctx: Context): void {
   // times its URL line. A hand-built tree without a Loader is already whole.
   const authenticatedRoot = (): string | undefined => {
     if (ctx.get('webServer') === undefined || ctx.get('connection') === undefined) return undefined
-    return ctx.connection.authenticatedUrl(`${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}`)
+    const root = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}`
+    // dsh 0.3: no Connection.authenticatedUrl — the carrier URL carries our
+    // provider token (query) and the first page load trades it for a cookie.
+    if (surfaceAuth) return `${root}${PET_PATH_PREFIX}/?${PET_SESSION_QUERY}=${surfaceToken}`
+    return ctx.connection.authenticatedUrl(root)
   }
   const publishLocator = (url: string): void => {
     const record = `${JSON.stringify({ url, since: Date.now(), pid: process.pid })}\n`

@@ -48,9 +48,9 @@ import {
 
   type SessionPersistenceFace,
 
-  type SessionProjectionCacheFace,
-
   type SessionStoreFace,
+
+  readCachedAgentPreset,
 
 } from './binding.ts'
 
@@ -1191,19 +1191,12 @@ export function installSettingsPage(
 
       if (header !== undefined) {
 
-        const cache = getService('sessionProjectionCache') as SessionProjectionCacheFace | undefined
+        // dsh 0.3 removed sessionProjectionCache.cachedSnapshot: the helper
+        // probes sessionProjections.getProjectionsFromCache first, then the old face.
 
-        try {
+        const preset = readCachedAgentPreset(getService, header)
 
-          const preset = cache?.cachedSnapshot(header)?.values?.agentPreset
-
-          if (typeof preset === 'string' && preset !== '') currentPreset = preset
-
-        } catch {
-
-          // Unknown preset is not an error.
-
-        }
+        if (preset !== undefined) currentPreset = preset
 
       }
 

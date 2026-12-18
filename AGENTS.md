@@ -169,6 +169,7 @@ python -I -c "import json; d=json.load(open('meta.json',encoding='utf-8')); prin
 5. **渲染层 boot 报告竞态**：渲染层模块执行早于 main 注册 `pet:status-report`——首份报告必丢，idle 会话里没有后续 render 就永远不补。修复 = catalog（带 body）到达时强制补报（清 `reportedSnapshot` 去重位）。同类模式：任何"启动即发"的 IPC 都要确认对端 handler 已注册。
 6. **oxlint 三连**：禁非空断言（bigram 用 slice().join('')）、行宽 140、prefer-const 对"声明后闭包内首赋值"误报（加 `= undefined` 初始化器）。
 7. **heredoc 长脚本会断**：>150 行的 python 补丁用 Write 写文件再 `python file.py`，别用 `<<'EOF'`（实际行为不稳）；python 打补丁必须先做 CRLF 规范化。
+8. **dsh 0.3.0-rc.4 升级（Cordis 4.2 + Connection 认证注册表，2026-12-18）**：`ctx.root` 已移除（读即抛 `cannot get property "root" without inject`）→ 用 `Symbol.for('cordis.root')`（`resolveRootContext`）；`authorizeIndex` / `authenticatedUrl` 已移除 → 插件注册自己的 authentication provider + 每进程 token（locator URL `…/whale598/?pet_session=<token>`，首访回 `Set-Cookie: dsh-pet-surface`，之后靠 cookie）；`connection.authentication` 是子服务，写属性会被 traceable proxy 的 inject 检查拦下，只能 `ctx.get('connection.authentication')`（也别静态写进 inject——老宿主没有此服务）；`sessionProjectionCache.cachedSnapshot` 移除 → `sessionProjections.getProjectionsFromCache(header, undefined, { acceptLowerFormatVersion: true })`。详 [notes/implemented/bug-fix/2026-12-18-dsh-030-cordis42-compat.md](notes/implemented/bug-fix/2026-12-18-dsh-030-cordis42-compat.md)。0.4.21 起 `engines.dsh: ">=0.3.0-rc.4 <0.4.0-0"`——只放行 0.3.x，旧宿主 0.2.x 被宿主判不兼容，停留 0.4.20。
 
 ## 10. 已知边界（身体迭代，2026-11-08）
 

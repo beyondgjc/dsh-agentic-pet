@@ -113,9 +113,43 @@ export interface AgentPresetFace {
 }
 
 /** Structural face of the zero-I/O projection cache, used to read the
- * current preset of a stored-but-not-open session. */
+ * current preset of a stored-but-not-open session. dsh 0.3 removed the cache's
+ * own `cachedSnapshot` face in favour of {@link SessionProjectionsFace}. */
 export interface SessionProjectionCacheFace {
   cachedSnapshot(meta: unknown): { values?: { agentPreset?: unknown } } | undefined
+}
+
+/** Structural face of the host's `sessionProjections` service (dsh 0.3+): the
+ * zero-I/O cache read that replaced `sessionProjectionCache.cachedSnapshot`. */
+export interface SessionProjectionsFace {
+  getProjectionsFromCache(
+    header: unknown,
+    keys?: unknown,
+    options?: { readonly acceptLowerFormatVersion?: boolean },
+  ): { values?: { agentPreset?: unknown } } | undefined
+}
+
+/** Read a stored session's current `agentPreset` from the host's projection
+ * cache across the dsh 0.2→0.3 split: 0.3 removed
+ * `sessionProjectionCache.cachedSnapshot(header)` and serves the same zero-I/O
+ * read through `sessionProjections.getProjectionsFromCache(header, undefined,
+ * { acceptLowerFormatVersion: true })`. Unknown stays undefined, never throws. */
+export function readCachedAgentPreset(
+  getService: (name: string) => unknown,
+  header: unknown,
+): string | undefined {
+  try {
+    const projections = getService('sessionProjections') as SessionProjectionsFace | undefined
+    if (typeof projections?.getProjectionsFromCache === 'function') {
+      const preset = projections.getProjectionsFromCache(header, undefined, { acceptLowerFormatVersion: true })?.values?.agentPreset
+      return typeof preset === 'string' && preset !== '' ? preset : undefined
+    }
+    const cache = getService('sessionProjectionCache') as SessionProjectionCacheFace | undefined
+    const preset = cache?.cachedSnapshot(header)?.values?.agentPreset
+    return typeof preset === 'string' && preset !== '' ? preset : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** Parse the host's attachSession rejection into a stable code. The cwd is

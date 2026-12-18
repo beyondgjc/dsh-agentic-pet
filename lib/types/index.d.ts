@@ -52,6 +52,11 @@ export declare function petLocatorPath(): string;
  * transparent pet window opaque.
  */
 export declare function servePetStatic(request: Request, distRoot: string, distIndex: string, authorizeIndex: () => Response | undefined): Promise<Response>;
+/** Whether one Connection admission request carries the surface token — in the
+ * cookie after the first navigation, or in the URL query on that first load. */
+export declare function surfaceCredentialValid(request: unknown, token: string): boolean;
+/** Set-Cookie value for the carrier's first page load (query carries the token). */
+export declare function surfaceCookieHeader(requestUrl: string | undefined, token: string): string | undefined;
 /**
  * Register the `/pet` prefix route with a raw handler serving the pet renderer
  * dist, and publish the locator. The handler form predates resource-typed
@@ -61,3 +66,4 @@ export declare function servePetStatic(request: Request, distRoot: string, distI
  * @param ctx - plugin context carrying the webServer and connection services.
  */
 export declare function apply(ctx: Context): void;
+//# sourceMappingURL=index.d.ts.map

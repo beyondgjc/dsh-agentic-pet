@@ -148,6 +148,15 @@ interface SessionControllerFace {
     }): Promise<unknown>;
 }
 /**
+ * The composition root across the Cordis 4.0→4.2 split: dsh 0.3 ships Cordis
+ * 4.2 where `ctx.root` is gone (reading it throws `cannot get property "root"
+ * without inject`) and the root is published only under
+ * `Symbol.for('cordis.root')`; older hosts still carry the `root` property.
+ * Reading `ctx.root` on 4.2 throws rather than returning undefined, hence the
+ * per-probe try/catch.
+ */
+export declare function resolveRootContext(ctx: Context): Context | undefined;
+/**
  * The inner-voice runtime (docs/inner-voice.md): EVERY piece of module-level
  * voice/presence state in ONE constructed object (the 2026-11-23 review's
  * runtime-object cut). Module-level because two registration seams share it:
@@ -301,3 +310,4 @@ export declare function installPetDriver(ctx: Context, home: string, pet: PetSer
  */
 export declare function registerPetTools(ctx: Context, home: string, pet: PetService): void;
 export {};
+//# sourceMappingURL=driver.d.ts.map

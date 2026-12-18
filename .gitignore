@@ -7,3 +7,4 @@ tsconfig.tsbuildinfo
 nul
 read.json
 eval/report/
+.scratch/

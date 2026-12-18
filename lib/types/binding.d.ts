@@ -81,7 +81,8 @@ export interface AgentPresetFace {
     presetForSession(session: unknown): string | null;
 }
 /** Structural face of the zero-I/O projection cache, used to read the
- * current preset of a stored-but-not-open session. */
+ * current preset of a stored-but-not-open session. dsh 0.3 removed the cache's
+ * own `cachedSnapshot` face in favour of {@link SessionProjectionsFace}. */
 export interface SessionProjectionCacheFace {
     cachedSnapshot(meta: unknown): {
         values?: {
@@ -89,6 +90,23 @@ export interface SessionProjectionCacheFace {
         };
     } | undefined;
 }
+/** Structural face of the host's `sessionProjections` service (dsh 0.3+): the
+ * zero-I/O cache read that replaced `sessionProjectionCache.cachedSnapshot`. */
+export interface SessionProjectionsFace {
+    getProjectionsFromCache(header: unknown, keys?: unknown, options?: {
+        readonly acceptLowerFormatVersion?: boolean;
+    }): {
+        values?: {
+            agentPreset?: unknown;
+        };
+    } | undefined;
+}
+/** Read a stored session's current `agentPreset` from the host's projection
+ * cache across the dsh 0.2→0.3 split: 0.3 removed
+ * `sessionProjectionCache.cachedSnapshot(header)` and serves the same zero-I/O
+ * read through `sessionProjections.getProjectionsFromCache(header, undefined,
+ * { acceptLowerFormatVersion: true })`. Unknown stays undefined, never throws. */
+export declare function readCachedAgentPreset(getService: (name: string) => unknown, header: unknown): string | undefined;
 /** Parse the host's attachSession rejection into a stable code. The cwd is
  * the only field worth surfacing verbatim; everything else is a category. */
 export declare function classifyAttachFailure(message: string): {
@@ -112,3 +130,4 @@ export declare function sessionOccupiedBy(sessionId: string, selfPetId: string, 
 /** The machine token for an occupied-session refusal (one spelling for the
  * reconcile error, the test answer, and the client's prefix parse). */
 export declare function sessionOccupiedTag(occupiedBy: string): string;
+//# sourceMappingURL=binding.d.ts.map

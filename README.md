@@ -42,6 +42,11 @@ dsh plugin --profile <name> add dsh-agentic-pet
 
 The animation media ship as a separate package, `dsh-agentic-pet-assets`, and are pulled in automatically as a dependency.
 
+### Requirements
+
+- **dsh ≥ 0.3.0-rc.4 (0.3.x only)**: this release targets dsh 0.3.0-rc.4 (Cordis 4.2 + the Connection authentication registry); `package.json` declares `engines.dsh: ">=0.3.0-rc.4 <0.4.0-0"`.
+- **Do not upgrade on older dsh**: 0.2.x hosts reject this version as incompatible by that requirement; stay on **0.4.20** there (the last release that runs on 0.2.x).
+
 ## Development
 
 The TypeScript build still runs inside the dsh monorepo workspace (the bundled `@deepseek-ai/dsh-*` deps are not published to npm). The flow:

@@ -48,6 +48,11 @@ dsh plugin --profile <name> add dsh-agentic-pet
 
 动画素材以独立包 `dsh-agentic-pet-assets` 分发，作为依赖自动带入。
 
+### 运行要求
+
+- **dsh ≥ 0.3.0-rc.4（限 0.3.x）**：本版适配 dsh 0.3.0-rc.4（Cordis 4.2 + Connection 认证注册表），`package.json` 的 `engines.dsh` 写明 `>=0.3.0-rc.4 <0.4.0-0`。
+- **低版本 dsh 不要升级到本版**：0.2.x 及更早的宿主会因版本要求不满足而拒绝加载本包的新版本；旧宿主请停留在 **0.4.20**（0.2.x 能跑通的最后一版）。
+
 ## 开发
 
 日常迭代在本仓库内完成：改 `src/` → 本地构建（tsc + tsdown，工具链与私有包依赖的准备见文档）→ 部署到桌面 profile 的 vendor 目录 → 重启 DeepSeek Harness。**完整手册（含工具链准备、部署/验证/清理命令与已知坑）见 [docs/DEV-DEPLOY.md](docs/DEV-DEPLOY.md)**。

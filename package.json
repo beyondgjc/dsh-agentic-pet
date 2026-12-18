@@ -34,6 +34,9 @@
     "docs/DETAIL.zh.md"
   ],
   "license": "MIT",
+  "engines": {
+    "dsh": ">=0.3.0-rc.4 <0.4.0-0"
+  },
   "dsh": {
     "bundle": {
       "patch": [

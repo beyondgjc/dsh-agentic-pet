@@ -34,12 +34,12 @@ import {
   type AgentPresetFace,
   type SessionHeaderInfo,
   type SessionPersistenceFace,
-  type SessionProjectionCacheFace,
   type SessionStoreFace,
   type VoiceAttachState,
   type VoiceBindingFailure,
   type VoiceBindingSnapshot,
   type VoiceBindingView,
+  readCachedAgentPreset,
   sessionOccupiedBy,
   sessionOccupiedTag,
 } from './binding.ts'
@@ -563,6 +563,26 @@ function archivedIdsOf(frame: unknown): readonly string[] | undefined {
       : undefined)
     : record.type === 'archived' ? record.archivedSessionIds : undefined
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
+}
+
+/**
+ * The composition root across the Cordis 4.0→4.2 split: dsh 0.3 ships Cordis
+ * 4.2 where `ctx.root` is gone (reading it throws `cannot get property "root"
+ * without inject`) and the root is published only under
+ * `Symbol.for('cordis.root')`; older hosts still carry the `root` property.
+ * Reading `ctx.root` on 4.2 throws rather than returning undefined, hence the
+ * per-probe try/catch.
+ */
+export function resolveRootContext(ctx: Context): Context | undefined {
+  try {
+    const fromSymbol = (ctx as unknown as { [key: symbol]: Context | undefined })[Symbol.for('cordis.root')]
+    if (fromSymbol !== undefined) return fromSymbol
+  } catch { /* a context whose proxy refuses the symbol */ }
+  try {
+    return (ctx as unknown as { root?: Context }).root
+  } catch {
+    return undefined
+  }
 }
 
 
@@ -1100,7 +1120,7 @@ export function installPetDriver(ctx: Context, home: string, pet: PetService): P
   // the authoritative fallback for cwd/agentPreset validation.
   const sessionPersistence = (ctx as { get(name: string): unknown }).get('sessionPersistence') as SessionPersistenceFace | undefined
   const agentPresets = (ctx as { get(name: string): unknown }).get('agentPresets') as AgentPresetFace | undefined
-  const sessionProjectionCache = (ctx as { get(name: string): unknown }).get('sessionProjectionCache') as SessionProjectionCacheFace | undefined
+  const serviceOf = (name: string): unknown => (ctx as { get(name: string): unknown }).get(name)
   const storedHeaders = new Map<string, SessionHeaderInfo>()
   let storedHeadersChecked = false
   const refreshStoredHeaders = async (): Promise<void> => {
@@ -1206,7 +1226,12 @@ export function installPetDriver(ctx: Context, home: string, pet: PetService): P
   // re-arming the wake sweep forever. Registration stays on root, but every
   // disposer is collected here and withdrawn by this install's ctx.effect
   // (the 2026-11-23 review's lifecycle fix).
-  const events = ctx.root
+  // Cordis 4.2 (dsh 0.3) removed the `ctx.root` property — reading it throws
+  // `cannot get property "root" without inject`; the root context is
+  // published under `Symbol.for('cordis.root')` only. Older hosts still carry
+  // the `root` property, so probe the symbol first and fall back.
+  const events = resolveRootContext(ctx)
+  if (events === undefined) throw new Error('pet-surface driver: the composition root context is unavailable')
   const listenerDisposers: Array<() => boolean> = []
   const listen: typeof events.on = (name, listener, options) => {
     const dispose = events.on(name, listener, options)
@@ -1645,12 +1670,10 @@ export function installPetDriver(ctx: Context, home: string, pet: PetService): P
       // Fall through to the projection cache.
     }
     if (header !== undefined) {
-      try {
-        const preset = sessionProjectionCache?.cachedSnapshot(header)?.values?.agentPreset
-        if (typeof preset === 'string' && preset !== '') return preset
-      } catch {
-        // Unknown preset is not an error.
-      }
+      // dsh 0.3 removed sessionProjectionCache.cachedSnapshot: readCachedAgentPreset
+      // probes sessionProjections.getProjectionsFromCache first, then the old face.
+      const preset = readCachedAgentPreset(serviceOf, header)
+      if (preset !== undefined) return preset
     }
     return undefined
   }
